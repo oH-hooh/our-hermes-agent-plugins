@@ -1,0 +1,17 @@
+[project]
+name = "hermes-skill-modes"
+version = "0.1.0"
+description = "Conversation-scoped skill mode switches for Hermes Agent"
+requires-python = ">=3.14,<3.15"
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=83,<84", "wheel>=0.45,<1"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["skill_modes"]
+package-dir = {skill_modes = "."}
+
+[tool.setuptools.package-data]
+skill_modes = ["plugin.yaml", "README.md"]

@@ -1,0 +1,13 @@
+name: skill-modes
+version: 0.1.0
+manifest_version: 2
+description: Toggle skill-backed instruction modes per conversation
+kind: standalone
+provides_hooks:
+  - pre_llm_call
+config_schema:
+  modes:
+    type: dict
+    default: {}
+    label: Skill modes
+    description: Map slash command names to a skill path/name or an object with skill and boolean default.
