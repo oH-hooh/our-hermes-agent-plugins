@@ -1,0 +1,22 @@
+[project]
+name = "our-hermes-agent-plugins"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "pytest>=9.1,<10",
+  "pytest-asyncio>=1.3,<2",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["plugins/skill-modes"]
+
+[tool.pytest.ini_options]
+testpaths = ["plugins/skill-modes/tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
