@@ -1,0 +1,192 @@
+name: CI
+
+# Tests every plugin under plugins/<name>/ (any directory with a plugin.yaml).
+# Pull requests run only the plugins they change, or all of them when shared
+# files (pyproject.toml, uv.lock, .github/) change. release.yml calls this
+# workflow for the plugin it is releasing.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      plugins:
+        description: JSON list of plugin names to test
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.plugins || 'auto' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.12.0"
+  # Hermes declares its runtime dependencies for Python 3.14 only.
+  HERMES_PYTHON: "3.14"
+  PLUGINS_PY: >-
+    uv run --no-project --python 3.14 --with pyyaml>=6,<7 --with packaging>=24
+    python .github/scripts/plugins.py
+
+jobs:
+  discover:
+    name: Discover plugins
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.matrix.outputs.plugins }}
+      tests: ${{ steps.matrix.outputs.tests }}
+      hermes: ${{ steps.matrix.outputs.hermes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Check the workspace lockfile
+        run: uv lock --check
+      - name: Build job matrices
+        id: matrix
+        env:
+          INPUT_PLUGINS: ${{ inputs.plugins }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$INPUT_PLUGINS" ]; then
+            $PLUGINS_PY discover --plugins "$INPUT_PLUGINS"
+          elif [ -n "$BASE_SHA" ]; then
+            $PLUGINS_PY discover --base "$BASE_SHA"
+          else
+            $PLUGINS_PY discover
+          fi
+
+  checks:
+    name: Metadata checks
+    needs: discover
+    if: needs.discover.outputs.plugins != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Check plugin metadata
+        env:
+          PLUGINS: ${{ needs.discover.outputs.plugins }}
+        run: $PLUGINS_PY check $(echo "$PLUGINS" | jq -r '.[]')
+
+  test:
+    name: Test ${{ matrix.plugin }} (Python ${{ matrix.python }})
+    needs: discover
+    if: needs.discover.outputs.tests != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.tests) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install the plugin and its dev group
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          uv venv --python "$PYTHON" "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" \
+            -e "plugins/$PLUGIN" --group "plugins/$PLUGIN/pyproject.toml:dev"
+      - name: Run tests without Hermes
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pytest "plugins/$PLUGIN/tests" -q -p no:cacheprovider
+
+  hermes:
+    name: Hermes ${{ matrix.hermes }} / ${{ matrix.plugin }}
+    needs: discover
+    if: needs.discover.outputs.hermes != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.hermes) }}
+    env:
+      HERMES_SRC: ${{ github.workspace }}/../hermes-agent
+      HERMES_VENV: ${{ github.workspace }}/../hermes-venv
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install Hermes ${{ matrix.hermes }}
+        env:
+          HERMES_TAG: ${{ matrix.hermes }}
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$HERMES_TAG" \
+            https://github.com/NousResearch/hermes-agent.git "$HERMES_SRC"
+          uv venv --python "$HERMES_PYTHON" "$HERMES_VENV"
+          # uv pip ignores Hermes's [tool.uv] override-dependencies (e.g. its Pillow pin
+          # over browser-harness's), so pass them explicitly or the install cannot resolve.
+          "$HERMES_VENV/bin/python" -c 'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb")).get("tool", {}).get("uv", {}).get("override-dependencies", [])))' \
+            "$HERMES_SRC/pyproject.toml" > "$RUNNER_TEMP/hermes-overrides.txt"
+          uv pip install --python "$HERMES_VENV/bin/python" \
+            --overrides "$RUNNER_TEMP/hermes-overrides.txt" -e "$HERMES_SRC"
+          echo "HERMES_HOME=$RUNNER_TEMP/hermes-home" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/hermes-home"
+          "$HERMES_VENV/bin/hermes" --version
+      - name: Validate (catalog admission check)
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          "$HERMES_VENV/bin/hermes" plugins validate "plugins/$PLUGIN" --install-deps --json > "$RUNNER_TEMP/validate.json" || status=$?
+          cat "$RUNNER_TEMP/validate.json"
+          jq -r '.warnings[]? | "::warning file=plugins/\(env.PLUGIN)/plugin.yaml::\(.)"' "$RUNNER_TEMP/validate.json"
+          exit "${status:-0}"
+      - name: Doctor (real runtime contracts)
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          "$HERMES_VENV/bin/hermes" plugins doctor "plugins/$PLUGIN" --ci
+      - name: Run tests with Hermes importable
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          uv pip install --python "$HERMES_VENV/bin/python" \
+            -e "plugins/$PLUGIN" --group "plugins/$PLUGIN/pyproject.toml:dev"
+          "$HERMES_VENV/bin/python" -m pytest "plugins/$PLUGIN/tests" -q -p no:cacheprovider
+      - name: Runtime integration tests
+        if: matrix.runtime
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          "$HERMES_VENV/bin/python" "plugins/$PLUGIN/scripts/test_runtime.py" \
+            --hermes-source "$HERMES_SRC" \
+            --hermes-python "$HERMES_VENV/bin/python" \
+            --scratch "$RUNNER_TEMP/scratch"
+
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [discover, checks, test, hermes]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed or be skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

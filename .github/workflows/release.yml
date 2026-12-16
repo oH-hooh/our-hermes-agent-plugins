@@ -1,0 +1,111 @@
+name: Release
+
+# Pushing a tag <plugin>-v<version> (e.g. mode-switcher-v0.1.0) releases that
+# plugin: the tag must match plugins/<plugin>/plugin.yaml and pyproject.toml,
+# and CHANGELOG.md needs a "## [<version>]" section, which becomes the notes.
+# CI runs for the plugin first; the release attaches the wheel, sdist,
+# SHA256SUMS and a draft catalog entry pinned to the tagged commit.
+
+on:
+  push:
+    tags: ["*-v[0-9]*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.12.0"
+  PLUGINS_PY: >-
+    uv run --no-project --python 3.14 --with pyyaml>=6,<7 --with packaging>=24
+    python .github/scripts/plugins.py
+
+jobs:
+  prepare:
+    name: Check tag
+    runs-on: ubuntu-latest
+    outputs:
+      plugin: ${{ steps.meta.outputs.plugin }}
+      version: ${{ steps.meta.outputs.version }}
+      plugins: ${{ steps.meta.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Match the tag to a plugin version and changelog entry
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          $PLUGINS_PY release "$TAG" --sha "$GITHUB_SHA" --repo-url "$REPO_URL" \
+            --notes-out /dev/null --catalog-out /dev/null
+          plugin="${TAG%-v*}"
+          echo "plugins=[\"$plugin\"]" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      plugins: ${{ needs.prepare.outputs.plugins }}
+
+  release:
+    name: Publish ${{ needs.prepare.outputs.plugin }} ${{ needs.prepare.outputs.version }}
+    needs: [prepare, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Build the wheel and sdist
+        env:
+          PLUGIN: ${{ needs.prepare.outputs.plugin }}
+        run: |
+          uv build --python 3.14 --out-dir "$RUNNER_TEMP/dist" "plugins/$PLUGIN"
+      - name: Write notes, checksums and catalog entry
+        env:
+          TAG: ${{ github.ref_name }}
+          PLUGIN: ${{ needs.prepare.outputs.plugin }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          $PLUGINS_PY release "$TAG" --sha "$GITHUB_SHA" --repo-url "$REPO_URL" \
+            --notes-out "$RUNNER_TEMP/notes.md" \
+            --catalog-out "$RUNNER_TEMP/dist/catalog-$PLUGIN.yaml"
+          {
+            echo
+            echo "---"
+            echo "Commit: \`$GITHUB_SHA\`. To list or update this version in the Hermes plugin catalog,"
+            echo "open a PR to NousResearch/hermes-agent with \`catalog-$PLUGIN.yaml\` (below) as"
+            echo "\`plugin-catalog/$PLUGIN.yaml\`, after filling in its TODOs."
+          } >> "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PLUGIN: ${{ needs.prepare.outputs.plugin }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" "$RUNNER_TEMP"/dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --latest=false \
+            "${prerelease[@]}" \
+            --title "$PLUGIN $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"

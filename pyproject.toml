@@ -14,9 +14,9 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["plugins/skill-modes"]
+members = ["plugins/mode-switcher"]
 
 [tool.pytest.ini_options]
-testpaths = ["plugins/skill-modes/tests"]
+testpaths = ["plugins/mode-switcher/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

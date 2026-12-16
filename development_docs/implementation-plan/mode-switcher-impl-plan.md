@@ -1,7 +1,10 @@
-# Skill Modes implementation
+# Mode Switcher implementation
 
-Working name: **Skill Modes**, plugin id `skill-modes`, branch `feat/skill-modes`.
-Alternative names: Mode Switch, Mode Deck, Skill Toggles.
+Name: **Mode Switcher**, plugin id `mode-switcher`, branch `feat/skill-modes`.
+
+The original implementation notes below retain their historical Skill Modes paths and commands.
+Current code lives in `plugins/mode-switcher`; use `/mode-switcher` for status,
+`hermes-mode-switcher` for packaging, and `MODE_SWITCHER_HERMES_INTEGRATION=1` for integration checks.
 
 ## Contract
 
@@ -35,7 +38,22 @@ The command returns immediately without starting a model turn; new state applies
   - Suggested change: document delayed delivery, disable-not-erasure semantics, no actual approval bypass, and public message-injection/middleware alternatives.
   - _Result:_ Usage and limitations are in `plugins/skill-modes/README.md`; independent read-only findings were reconciled against the actual source. Historical sidecar replay cannot deliver a new switch before any inference request, and dynamic skill text is user-context injection, not system-prompt content. `ctx.inject_message` can schedule idle input but TUI/gateway routing requires the injection consent setting and a live host; acceptance is not receipt. Per-request active projection and a host-owned mutable-context API are documented alternatives. The plugin was not installed/enabled in the active profile. Full provider inference, durable session-DB resume, and compaction/undo journeys remain unverified and are not claimed.
 
-## Skill Modes-only commit boundary
+## Optional message triggers
+
+Slash commands remain unchanged; optional `on_strings` and `off_strings` contain complete directive phrases, not base aliases.
+
+- [x] Add validated phrase lists and same-turn switching through the existing hook/state controller.
+  - Current code: `parse_modes` accepts only `skill`/`default`, and `before_llm` ignores `user_message`.
+  - Thought: recognize exact unquoted standalone lines before snapshot emission, using the same transactional state transition as slash commands.
+  - Suggested change: normalize phrases with outer whitespace trimming and case folding, reject conflicting phrases, and apply each mode's last matching directive atomically.
+  - _Result:_ Implemented optional normalized phrase lists, conflict rejection, exact bare-line parsing, and shared idempotent state transitions. Final per-mode actions are applied atomically before same-turn snapshot emission; failed skill loads roll back the batch. Slash commands remain unchanged.
+- [x] Verify matching boundaries, persistence, error rollback, and real Hermes hook/message construction; document configuration and timing.
+  - Current code: tests exercise slash switches and outgoing sidecar replay only.
+  - Thought: preserve existing slash behavior and avoid interpreting quoted examples, fenced/indented code, history, or non-text attachment data as directives.
+  - Suggested change: add focused RED/GREEN and installed-runtime coverage, usage examples, exact matching rules, and verification results.
+  - _Result:_ RED/GREEN exercised configuration acceptance, conflicting triggers, same-turn switching, and code/indent exclusions. All 51 Skill Modes tests passed, including four installed-runtime integration tests; the combined repository suite passed 157/157. Plugin Doctor, catalog validation, distribution build, and `git diff --check` passed; validation retains the existing file-guard import warning. README and manifest document complete phrase lists, matching exclusions, timing, and compatibility. Tests used the selected Hermes interpreter plus project test dependencies via scratch runner `/Users/zequnzhou/.hermes/profiles/finago-developer/cache/scratch/verify_skill_modes.py`; project test/package paths were propagated to subprocesses. Initial plain uv collection and mixed-interpreter attempts failed on missing dependencies before this corrected environment passed. No provider call or live TUI journey was performed; active-profile configuration was not changed.
+
+## Skill Modes-only commit boundary (original implementation)
 
 The committed root workspace and lockfile contain only Skill Modes; the local copies retain the handoff member and its dependencies as uncommitted work.
 The handoff implementation and documents are excluded from this commit and remain local.
