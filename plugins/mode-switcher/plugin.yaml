@@ -1,0 +1,14 @@
+name: mode-switcher
+version: 0.1.0
+manifest_version: 2
+requires_hermes: ">=0.22.6"
+description: Toggle skill-backed instruction modes per conversation
+kind: standalone
+provides_hooks:
+  - pre_llm_call
+config_schema:
+  modes:
+    type: dict
+    default: {}
+    label: Mode Switcher modes
+    description: Map slash command names to a Markdown (.md) path or an object with skill, boolean default, and optional on_strings/off_strings phrase lists.
