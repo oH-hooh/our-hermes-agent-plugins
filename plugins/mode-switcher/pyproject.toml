@@ -1,6 +1,6 @@
 [project]
 name = "hermes-mode-switcher"
-version = "0.1.0"
+version = "0.2.0"
 description = "Conversation-scoped skill mode switches for Hermes Agent"
 requires-python = ">=3.11,<3.15"
 dependencies = []

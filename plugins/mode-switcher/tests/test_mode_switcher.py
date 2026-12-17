@@ -217,6 +217,23 @@ def test_skill_content_is_frozen_until_reenabled(plugin_module, tmp_path):
     assert "Updated instructions" in ctx.hooks["pre_llm_call"](session_id="one")["context"]
 
 
+def test_bare_command_toggles(plugin_module, tmp_path):
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("Be concise.", encoding="utf-8")
+    ctx = make_plugin(plugin_module, tmp_path, {"mode-abc": str(skill), "mode-def": {"skill": str(skill), "default": True}})
+    assert "/mode-abc: on" in ctx.commands["mode-abc"]("", session_id="one")
+    assert "/mode-abc: on" in ctx.commands["mode-abc"]("status", session_id="one")
+    assert "/mode-abc: off" in ctx.commands["mode-abc"]("  ", session_id="one")
+    assert "/mode-def: off" in ctx.commands["mode-def"]("", session_id="one")
+    assert "/mode-def: on" in ctx.commands["mode-def"]("", session_id="one")
+    # Toggling back before the next turn coalesces to nothing to send for that mode.
+    context = ctx.hooks["pre_llm_call"](session_id="one")["context"]
+    assert "mode-abc: on" not in context and "mode-def: on" in context
+    skill.unlink()
+    assert "unchanged" in ctx.commands["mode-abc"]("", session_id="one")
+    assert "/mode-def: off" in ctx.commands["mode-def"]("", session_id="one")
+
+
 def test_bad_skill_does_not_change_state(plugin_module, tmp_path):
     skill = tmp_path / "SKILL.md"
     skill.write_text(" \n", encoding="utf-8")
