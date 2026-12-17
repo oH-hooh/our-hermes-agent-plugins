@@ -1,5 +1,5 @@
 name: mode-switcher
-version: 0.1.0
+version: 0.2.0
 manifest_version: 2
 requires_hermes: ">=0.22.6"
 description: Toggle skill-backed instruction modes per conversation

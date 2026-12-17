@@ -105,6 +105,7 @@ Templates are not executed, dependencies are not installed, and linked reference
 ## Use
 
 ```text
+/freeway
 /freeway on
 /freeway off
 /freeway status
@@ -112,9 +113,9 @@ Templates are not executed, dependencies are not installed, and linked reference
 /mode-switcher refresh
 ```
 
-- **No argument means status**, never toggle.
+- **No argument toggles** the mode: off becomes on, on becomes off. Use `status` to check without switching.
 - **A switch applies on the next model turn.** The command saves the state immediately and replies `Applies on the next model turn`. It does not start a model call or interrupt a running tool loop.
-- **Switches are idempotent and coalesced.** Repeating `on` does nothing; `on` then `off` before the next turn sends nothing.
+- **Explicit switches are idempotent, and all switches coalesce.** Repeating `on` does nothing; `on` then `off` (or toggling twice) before the next turn sends nothing.
 - **`/mode-switcher`** shows every mode's state. **`/mode-switcher refresh`** resends the mode list and every active mode's full text on the next turn. Use it whenever you doubt the model has the current instructions.
 - Slash switches need an existing conversation. If a surface has no session yet, send an ordinary message first.
 

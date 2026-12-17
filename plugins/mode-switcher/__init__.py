@@ -231,7 +231,7 @@ class ModeController:
         return [
             f"Available modes: {', '.join(available)}.",
             "Mode Switcher blocks in the conversation say which modes are on; "
-            "users switch modes with /<mode> on|off.",
+            "users switch modes with /<mode> on|off, or toggle with /<mode>.",
         ]
 
     def _switch(self, conn, states, name, enabled):
@@ -279,7 +279,7 @@ class ModeController:
         )
 
     def command(self, name, raw_args, *, session_id="", **kwargs):
-        """Handle /mode [on|off|status]; no argument reports status, never toggles.
+        """Handle /mode [on|off|status]; no argument toggles the mode.
 
         Save changes without starting inference. Repeated on/off is a no-op;
         skill-loading errors roll back the switch and return a user-facing error.
@@ -296,6 +296,8 @@ class ModeController:
                 conn, session_id, disabling={name} if action == "off" else (),
             )
             state = states[name]
+            if not action:
+                action = "off" if state["enabled"] else "on"
             if action in {"on", "off"}:
                 self._switch(conn, states, name, action == "on")
             self._save(conn, session_id, states, revision)
@@ -462,7 +464,7 @@ def register(ctx, *, db_factory=None, skill_loader=load_skill):
     for name in modes:
         # Bind the name now; Hermes supplies arguments and session metadata later.
         handle = ctx.register_command(name, partial(controller.command, name),
-                                      description=f"Switch skill mode {name}", args_hint="[on|off|status]")
+                                      description=f"Toggle skill mode {name}", args_hint="[on|off|status]")
         if handle is None:
             raise ValueError(f"Mode command /{name} could not be registered; choose another name")
     ctx.register_hook("pre_llm_call", controller.before_llm)
